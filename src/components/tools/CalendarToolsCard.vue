@@ -27,10 +27,37 @@
         @change="importCalendar"
       />
 
+      <!-- Import .ics from URL -->
+      <oc-button appearance="outline" @click="showUrlInput = !showUrlInput">
+        <oc-icon name="link" size="small" />
+        <span>{{ $gettext('Import from URL') }}</span>
+      </oc-button>
+
       <!-- Export .ics -->
       <oc-button appearance="outline" @click="exportCalendar">
         <oc-icon name="upload" size="small" />
         <span>{{ $gettext('Export .ics') }}</span>
+      </oc-button>
+    </div>
+
+    <!-- URL input row -->
+    <div v-if="showUrlInput" class="settings-url-row">
+      <input
+        v-model="urlValue"
+        type="url"
+        class="settings-url-input"
+        :placeholder="$gettext('https://example.com/calendar.ics')"
+        :disabled="urlLoading"
+        @keydown.enter="importFromUrl"
+      />
+      <oc-button
+        appearance="filled"
+        variation="primary"
+        :disabled="!urlValue.trim() || urlLoading"
+        @click="importFromUrl"
+      >
+        <oc-spinner v-if="urlLoading" size="small" />
+        <span v-else>{{ $gettext('Fetch') }}</span>
       </oc-button>
     </div>
 
@@ -68,6 +95,7 @@ import {
   type IcsImportItem
 } from '../../composables/importExport'
 import { useImport, type ImportCounts, type ImportTarget } from '../../composables/useImport'
+import { isOversizedImportText, oversizedImportMessage } from '../../composables/importFileLimits'
 import ImportDialog from '../ImportDialog.vue'
 import '../../styles/settings.css'
 
@@ -86,6 +114,9 @@ const { prepareImport } = useImport()
 
 const selectedCalendarUrl = ref<string>('')
 const calendarFileInput = ref<HTMLInputElement | null>(null)
+const showUrlInput = ref(false)
+const urlValue = ref('')
+const urlLoading = ref(false)
 
 async function loadCalendars() {
   if (!(await ensureReady('calendar'))) return
@@ -144,6 +175,42 @@ const importTargets = computed<ImportTarget[]>(() =>
   calendars.value.map((c) => ({ url: c.url, displayName: c.displayName }))
 )
 
+async function importFromUrl() {
+  const url = urlValue.value.trim()
+  if (!url) return
+
+  urlLoading.value = true
+  try {
+    const response = await fetch(url)
+    if (!response.ok) {
+      showErrorMessage({
+        title: $gettext('Could not fetch the URL (HTTP %{status})', { status: response.status })
+      })
+      return
+    }
+    const text = await response.text()
+    if (isOversizedImportText(text)) {
+      showErrorMessage({ title: oversizedImportMessage($gettext) })
+      return
+    }
+    const fileName = url.split('/').pop() || 'import.ics'
+    const prepared = await prepareImport('calendar', text, fileName)
+    if (!prepared) return
+    importItems.value = prepared.items as IcsImportItem[]
+    importSuggestedName.value = prepared.suggestedName
+    importInitialTargetUrl.value = selectedCalendarUrl.value || calendars.value[0]?.url || ''
+    showImportDialog.value = true
+    showUrlInput.value = false
+    urlValue.value = ''
+  } catch {
+    showErrorMessage({
+      title: $gettext('Could not fetch the URL. Check that the link is correct and publicly accessible.')
+    })
+  } finally {
+    urlLoading.value = false
+  }
+}
+
 async function importCalendar(e: Event) {
   const input = e.target as HTMLInputElement
   const file = input.files?.[0]
@@ -172,5 +239,20 @@ async function onImported(counts: ImportCounts) {
 <style scoped>
 .file-input-hidden {
   display: none;
+}
+
+.settings-url-row {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  margin-top: 0.5rem;
+}
+
+.settings-url-input {
+  flex: 1;
+  padding: 0.4rem 0.6rem;
+  border: 1px solid var(--oc-color-border, #ccc);
+  border-radius: 4px;
+  font-size: 0.9rem;
 }
 </style>
