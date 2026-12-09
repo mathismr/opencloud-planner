@@ -181,7 +181,8 @@ async function importFromUrl() {
 
   urlLoading.value = true
   try {
-    const response = await fetch(url)
+    const proxyUrl = `/ics-proxy/?url=${encodeURIComponent(url)}`
+    const response = await fetch(proxyUrl)
     if (!response.ok) {
       showErrorMessage({
         title: $gettext('Could not fetch the URL (HTTP %{status})', { status: response.status })
